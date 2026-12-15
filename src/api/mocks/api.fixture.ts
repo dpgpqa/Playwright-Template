@@ -1,38 +1,38 @@
 import { test as base, APIRequestContext } from '@playwright/test';
-import { startMockServer } from './server.js';
+import { startMockServer, stopMockServer } from './server.js';
 
 /**
  * API test fixtures with shared Mock HTTP Server per worker
- * One server per worker, shared between both fixtures
+ * One server per worker, shared between both fixtures and stopped on worker teardown.
  */
-
-// Module-level server state - shared across fixtures in same worker
-const workerServerUrl: string | null = null;
 
 function getWorkerPort(): number {
   const workerIndex = process.env.TEST_WORKER_INDEX ? parseInt(process.env.TEST_WORKER_INDEX, 10) : 0;
   return 3001 + (workerIndex || 0);
 }
 
-async function getOrStartWorkerServer(): Promise<string> {
-  if (workerServerUrl) return workerServerUrl;
-  
-  const port = getWorkerPort();
-  const url = await startMockServer(port);
-  console.log(`[MockServer] Worker ${process.env.TEST_WORKER_INDEX || '0'} started on ${url}`);
-  return url;
-}
-
 export const test = base.extend<object, {
+  mockServerUrl: string;
   automationExerciseApiRequest: APIRequestContext;
   dummyJsonApiRequest: APIRequestContext;
 }>({
-  // Worker-scoped: runs once per worker process
-  automationExerciseApiRequest: [
+  // Worker-scoped mock server: starts once per worker, stops only when worker tears down
+  mockServerUrl: [
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => {
-      const mockServerUrl = await getOrStartWorkerServer();
+      const port = getWorkerPort();
+      const url = await startMockServer(port);
+      console.log(`[MockServer] Worker ${process.env.TEST_WORKER_INDEX || '0'} started on ${url}`);
+      await use(url);
+      await stopMockServer();
+      console.log('[MockServer] Stopped for worker');
+    },
+    { scope: 'worker' },
+  ],
 
+  // Worker-scoped: runs once per worker process
+  automationExerciseApiRequest: [
+    async ({ mockServerUrl }, use) => {
       const { request } = await import('@playwright/test');
       const requestContext = await request.newContext({
         baseURL: `${mockServerUrl}/api`,
@@ -46,10 +46,7 @@ export const test = base.extend<object, {
   ],
 
   dummyJsonApiRequest: [
-    // eslint-disable-next-line no-empty-pattern
-    async ({}, use) => {
-      const mockServerUrl = await getOrStartWorkerServer();
-
+    async ({ mockServerUrl }, use) => {
       const { request } = await import('@playwright/test');
       const requestContext = await request.newContext({
         baseURL: mockServerUrl,
@@ -61,12 +58,6 @@ export const test = base.extend<object, {
     },
     { scope: 'worker' },
   ],
-});
-
-test.afterAll(async () => {
-  const { stopMockServer } = await import('./server.js');
-  await stopMockServer();
-  console.log('[MockServer] Stopped for worker');
 });
 
 export { expect } from '@playwright/test';

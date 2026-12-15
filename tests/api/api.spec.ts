@@ -9,10 +9,6 @@ test.describe('API: AutomationExercise @api', () => {
     api = await AutomationExerciseApiClient.create(automationExerciseApiRequest);
   });
 
-  test.afterAll(async () => {
-    api.dispose();
-  });
-
   test('GET /productsList returns products @api', async () => {
     const data = await api.getProductsList();
     expect(data.responseCode).toBe(200);
@@ -51,10 +47,6 @@ test.describe('API: DummyJSON @api', () => {
 
   test.beforeAll(async ({ dummyJsonApiRequest }) => {
     api = await DummyJsonApiClient.create(dummyJsonApiRequest);
-  });
-
-  test.afterAll(async () => {
-    api.dispose();
   });
 
   test('GET /products returns paginated list @api', async () => {
